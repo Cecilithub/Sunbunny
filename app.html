@@ -1022,6 +1022,25 @@ html.mhide,html.mhide *{cursor:none!important}
 #fileDrop.on{display:flex;animation:fadeIn .15s}
 #fileDrop b{font-size:40px;font-weight:900;color:var(--ot,var(--o))}
 #fileDrop small{font-size:20px;font-weight:800;color:var(--ot,var(--o));opacity:.75}
+#gallery{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+#nogRing{position:absolute;left:0;top:0;width:76px;height:76px;margin:-38px 0 0 -38px;pointer-events:none;z-index:50;display:none}
+#nogRing.on{display:block}
+#nogRing svg{display:block;width:100%;height:100%;opacity:0;filter:drop-shadow(0 2px 6px rgba(0,0,0,.28))}
+#nogRing.on svg{animation:nogRingIn .12s .15s ease-out forwards}
+#nogRing.full svg{animation:nogRingPop .2s ease-out forwards}
+#nogRing circle{fill:none;stroke-width:7}
+#nogRing .tr{stroke:#fff}
+#nogRing .pr{stroke:var(--o);stroke-linecap:round;stroke-dasharray:188.5;stroke-dashoffset:188.5;transform:rotate(-90deg);transform-origin:38px 38px}
+#nogRing.on .pr{animation:nogFill .45s .15s linear forwards}
+#nogRing.full .pr{stroke-dashoffset:0;animation:none}
+#nogRing label{position:absolute;left:50%;top:calc(100% + 12px);transform:translateX(-50%) scale(.9);white-space:nowrap;padding:12px 22px;border:4px solid #fff;border-radius:14px;background:var(--o);color:var(--ono,#fff);font-size:22px;font-weight:900;line-height:1;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.25);opacity:0;visibility:hidden;transition:opacity .15s,transform .15s,visibility 0s .15s}
+#nogRing.up label{top:auto;bottom:calc(100% + 12px)}
+#nogRing.full{pointer-events:none}
+#nogRing.full label{opacity:1;visibility:visible;pointer-events:auto;transform:translateX(-50%) scale(1);transition:opacity .15s,transform .15s}
+#nogRing.full label:active{transform:translateX(-50%) scale(.95)}
+@keyframes nogRingIn{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:scale(1)}}
+@keyframes nogRingPop{0%{opacity:1;transform:scale(1.14)}100%{opacity:1;transform:scale(1)}}
+@keyframes nogFill{to{stroke-dashoffset:0}}
 .suncards{text-align:center}
 .suncard h2{justify-content:center}
 .suncard ul{grid-template-columns:auto auto;justify-content:center;justify-items:start;column-gap:48px}
@@ -1058,6 +1077,7 @@ html.mhide,html.mhide *{cursor:none!important}
 #foot .bugw{display:inline-block;padding:2px 4px;will-change:transform;
   background:linear-gradient(90deg,#e63946,#f77f00,#e9b500,#2bb24c,#1e88e5,#8e44ad,#e63946) 0 0/300px 100% repeat-x;-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
 #view{-webkit-touch-callout:none}
+#selBar [data-f=paste]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:none}
 </style>
 </head>
 <body>
@@ -1269,6 +1289,20 @@ function setHTML(el, html) {
 }
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const pad4 = (n) => String(n).padStart(4, '0');
+function setCounter(el, dots, n, of) {
+  const a = pad4(n), b = pad4(of), st = el._cnt;
+  if (!st || st.dots !== dots || st.a.length !== a.length || st.b.length !== b.length || st.num.parentNode !== el) {
+    el.innerHTML = `${dots ? `<span class="sd">${dots}</span>` : ''}<span class="num">${monoNum(a)} / ${monoNum(b)}</span>`;
+    const num = el.querySelector('.num');
+    el._cnt = { dots, a, b, num, sd: el.querySelector('.sd'), t: Array.from(num.querySelectorAll('.mn'), (m) => m.firstChild) };
+    return;
+  }
+  const now = a + b, was = st.a + st.b;
+  let changed = false;
+  for (let i = 0; i < now.length; i++) if (now[i] !== was[i]) { st.t[i].data = now[i]; changed = true; }
+  st.a = a; st.b = b;
+  if (changed && el.childElementCount > (st.sd ? 2 : 1)) for (const c of Array.from(el.children)) if (c !== st.num && c !== st.sd) c.remove();
+}
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const breathe = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
 const uid = () => 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -1569,6 +1603,11 @@ function docHasSound(doc) {
   return bgmOn(doc) || doc.frames.some((f) => f.sounds.some((on, i) => on && doc.sfx[i]));
 }
 
+function toBase64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
 function fromBase64(str) {
   const b = atob(str), out = new Uint8Array(b.length);
   for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i);
@@ -1657,12 +1696,14 @@ const notePacked = async (r) => r.pk;
 const NOG_MAGIC = [0x89, 0x4e, 0x4f, 0x47];
 const NOG_VERSION = 4;
 const u32s = (arr) => { const b = new Uint8Array(arr.length * 4), dv = new DataView(b.buffer); for (let i = 0; i < arr.length; i++) dv.setUint32(i * 4, arr[i], true); return b; };
+const readU32s = (u8, at, count) => { const dv = new DataView(u8.buffer, u8.byteOffset + at, count * 4), out = new Uint32Array(count); for (let i = 0; i < count; i++) out[i] = dv.getUint32(i * 4, true); return out; };
 function urlFile(url) {
   if (!url) return null;
   const c = url.indexOf(','), head = url.slice(5, c);
   if (head.endsWith(';base64')) return { type: head.slice(0, -7), bytes: fromBase64(url.slice(c + 1)) };
   return { type: head, bytes: new TextEncoder().encode(decodeURIComponent(url.slice(c + 1))) };
 }
+const fileUrl = (type, bytes) => `data:${type};base64,${toBase64(bytes)}`;
 async function pkBody(pk) {
   const { ids, lens, sounds, blob, bgm, sfx, v, profile, ...meta } = pk;
   const files = [bgm, ...sfx].map(urlFile);
@@ -1670,10 +1711,44 @@ async function pkBody(pk) {
   const head = new TextEncoder().encode(JSON.stringify({ app: 'mooncat-suite', ...meta, ...(pf ? { profile: pf } : {}), layers: lens.length, audio: files.map((f) => f && { type: f.type, len: f.bytes.length }) }));
   return [u32s([head.length]), head, u32s(lens), u32s(ids), sounds, blob, ...files.filter(Boolean).map((f) => f.bytes)];
 }
+function pkFromBody(u8) {
+  const hl = readU32s(u8, 0, 1)[0];
+  let at = 4;
+  const meta = JSON.parse(new TextDecoder().decode(u8.subarray(at, at + hl))); at += hl;
+  if (!meta || meta.app !== 'mooncat-suite' || !(meta.n >= 0) || !(meta.layers >= 0)) throw new Error('This isn’t a Sunbunny file.');
+  const n = meta.n, m = meta.layers;
+  const lens = readU32s(u8, at, m); at += m * 4;
+  const ids = readU32s(u8, at, n * LAYER_COUNT); at += n * LAYER_COUNT * 4;
+  const sounds = u8.slice(at, at + n * SOUND_COUNT); at += n * SOUND_COUNT;
+  const total = lens.reduce((a, b) => a + b, 0);
+  if (ids.some((id) => id > m) || at + total > u8.length) throw new Error('This file is damaged.');
+  const blob = u8.slice(at, at + total); at += total;
+  const urls = (meta.audio || []).map((f) => { if (!f) return null; const url = fileUrl(f.type, u8.subarray(at, at + f.len)); at += f.len; return url; });
+  const { app, layers, audio, profile: pf, ...rest } = meta;
+  let profile = null;
+  if (pf && typeof pf === 'object') {
+    const n4 = pf.picture && pf.picture.len > 0 && at + pf.picture.len <= u8.length ? pf.picture.len : 0;
+    profile = { name: String(pf.name || ''), bio: String(pf.bio || ''), birthday: pf.birthday || null, idLast4: String(pf.idLast4 || ''), egg: n4 ? u8.slice(at, at + n4) : null };
+    at += n4;
+  }
+  return { ...rest, v: 2, n, ids, lens, sounds, blob, bgm: urls[0] || null, sfx: Array.from({ length: SOUND_COUNT }, (_, i) => urls[i + 1] || null), profile };
+}
 const gzipBlob = (parts) => (typeof CompressionStream === 'function' ? new Response(new Blob(parts).stream().pipeThrough(new CompressionStream('gzip'))).blob() : Promise.resolve(null));
+const gunzipBytes = async (blob) => {
+  if (typeof DecompressionStream !== 'function') throw new Error('This browser can’t open this file. Try another browser.');
+  return new Uint8Array(await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+};
 async function wrapFile(magic, version, parts) {
   const z = await gzipBlob(parts);
   return new Blob([new Uint8Array([...magic, version, z ? 1 : 0]), z || new Blob(parts)], { type: 'application/octet-stream' });
+}
+async function unwrapFile(file, magic, version) {
+  const h = new Uint8Array(await file.slice(0, 6).arrayBuffer());
+  if (!magic.every((b, i) => h[i] === b)) return null;
+  if (h[4] > version) throw new Error('This file is from a newer Mooncat.');
+  const rest = file.slice(6);
+  if (h[5] !== 1) return new Uint8Array(await rest.arrayBuffer());
+  try { return await gunzipBytes(rest); } catch (e) { throw new Error(typeof DecompressionStream === 'function' ? 'This file is damaged.' : e.message); }
 }
 async function nogFile(pk) { return wrapFile(NOG_MAGIC, NOG_VERSION, await pkBody(pk)); }
 async function noteFileBlob(r) {
@@ -1919,6 +1994,103 @@ async function receiveKwzFiles(files) {
   toast(say.join(' · '), 3200);
   if (ok) { uiSound.confirm(); openGallery(); }
 }
+async function receiveNogFiles(files) {
+  let added = 0, notNog = 0, newer = 0, broken = 0, full = 0, size = 0;
+  for (const f of files) {
+    if (animationsFull()) { full++; continue; }
+    let body = null;
+    try { body = await unwrapFile(f, NOG_MAGIC, NOG_VERSION); } catch (e) { if (/newer/.test(e.message)) newer++; else broken++; continue; }
+    if (!body) { notNog++; continue; }
+    try {
+      const pk = pkFromBody(body);
+      if (!CANVAS_SIZES.some((o) => o.w === pk.w && o.h === pk.h)) { size++; continue; }
+      const doc = docFromRecord({ pk });
+      await loadDocAudio(doc);
+      if (!doc.title) doc.title = cleanName(f.name.replace(/\.[^.]+$/, '')).slice(0, TITLE_LIMIT) || 'Untitled animation';
+      await saveNote(doc, { keepOrder: false, created: doc.created || null });
+      added++;
+    } catch (e) { broken++; }
+  }
+  const say = [];
+  if (added) say.push(`Added ${added} animation${added === 1 ? '' : 's'}`);
+  if (notNog) say.push(notNog === 1 ? 'Only .nog files can be added here' : `${notNog} files weren’t .nog files`);
+  if (newer) say.push(`${newer === 1 ? '1 file is' : newer + ' files are'} from a newer Mooncat`);
+  if (broken) say.push(`${broken === 1 ? '1 file was' : broken + ' files were'} damaged`);
+  if (size) say.push(`${size === 1 ? '1 animation has' : size + ' animations have'} a canvas size that isn’t available here`);
+  if (full) say.push(`No room for ${full === 1 ? 'another one' : full + ' more'}: ${MAX_ANIMATIONS} at most`);
+  if (say.length) toast(say.join(' · '), 3200);
+  if (added) { uiSound.confirm(); openGallery(); }
+}
+let nogInput = null;
+function nogPicker() {
+  if (!nogInput) {
+    nogInput = document.createElement('input');
+    nogInput.type = 'file'; nogInput.multiple = true; nogInput.id = 'nogInput'; nogInput.tabIndex = -1;
+    nogInput.setAttribute('aria-hidden', 'true');
+    nogInput.style.cssText = 'position:fixed;left:-200px;top:0;width:1px;height:1px;opacity:0;pointer-events:none';
+    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (!ios) nogInput.accept = '.nog';
+    nogInput.onchange = () => { const files = [...nogInput.files]; nogInput.value = ''; nogHoldEnd(); if (files.length) receiveNogFiles(files); };
+    nogInput.addEventListener('cancel', () => nogHoldEnd());
+    document.body.append(nogInput);
+  }
+  return nogInput;
+}
+function pickNogFiles() { nogPicker().click(); }
+const NOG_HOLD_MS = 600;
+const nogHold = { t: 0, id: null, x: 0, y: 0, mouse: false, armed: false, tried: false, lift: false };
+const nogNow = () => nogHold.mouse && !/Apple/.test(navigator.vendor || '') && (!navigator.userActivation || navigator.userActivation.isActive);
+function nogRing() {
+  let r = $('#nogRing');
+  if (!r) {
+    nogPicker();
+    r = document.createElement('div'); r.id = 'nogRing';
+    r.innerHTML = '<svg viewBox="0 0 76 76" aria-hidden="true"><circle class="tr" cx="38" cy="38" r="30"/><circle class="pr" cx="38" cy="38" r="30"/></svg><label for="nogInput">Choose a .nog file</label>';
+    $('#gallery').append(r);
+  }
+  return r;
+}
+function nogHoldEnd() {
+  clearTimeout(nogHold.t); nogHold.t = 0; nogHold.id = null; nogHold.armed = false;
+  const r = $('#nogRing'); if (r) r.className = '';
+}
+function nogHoldOk() { return screen === 'gallery' && !gDrag && !modalOpen(); }
+function nogTry() { if (nogHold.armed && !nogHold.tried && nogHoldOk()) { nogHold.tried = true; pickNogFiles(); } }
+document.addEventListener('pointerdown', (e) => { if (nogHold.armed && !(e.target.closest && e.target.closest('#nogRing'))) nogHoldEnd(); }, true);
+new MutationObserver(() => { if (screen !== 'gallery') nogHoldEnd(); }).observe($('#stage'), { attributes: true, attributeFilter: ['data-screen'] });
+$('#gallery').addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || !e.isPrimary || !nogHoldOk() || arriving()) return;
+  const t = e.target;
+  if (!(t === $('#gallery') || t === $('#cards') || t.closest('#gEmpty'))) return;
+  nogHoldEnd();
+  Object.assign(nogHold, { id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse', tried: false, lift: false });
+  const p = stagePoint(e), r = nogRing();
+  r.style.left = p.x + 'px'; r.style.top = p.y + 'px';
+  void r.offsetWidth; r.className = 'on' + (p.y > 600 ? ' up' : '');
+  nogHold.t = setTimeout(() => {
+    nogHold.t = 0;
+    if (!nogHoldOk()) { nogHoldEnd(); return; }
+    if (nogNow()) { nogHoldEnd(); pickNogFiles(); return; }
+    nogHold.armed = true; r.classList.add('full');
+  }, NOG_HOLD_MS);
+});
+document.addEventListener('pointermove', (e) => {
+  if (nogHold.id === e.pointerId && !nogHold.armed && Math.hypot(e.clientX - nogHold.x, e.clientY - nogHold.y) > 12 * stageScale) nogHoldEnd();
+}, { passive: true });
+document.addEventListener('pointerup', (e) => {
+  if (nogHold.id !== e.pointerId) return;
+  if (!nogHold.armed) { nogHoldEnd(); return; }
+  nogHold.id = null;
+  if (e.pointerType !== 'touch') nogHold.lift = true;
+});
+document.addEventListener('touchend', () => { if (nogHold.armed) nogTry(); });
+document.addEventListener('click', (e) => {
+  if (!nogHold.lift) return;
+  nogHold.lift = false;
+  if (!(e.target.closest && e.target.closest('#nogRing'))) nogTry();
+}, true);
+document.addEventListener('pointercancel', (e) => { if (nogHold.id === e.pointerId && !nogHold.armed) nogHoldEnd(); });
+$('#gallery').addEventListener('contextmenu', (e) => { if (nogHold.id !== null || nogHold.armed) e.preventDefault(); });
 async function loadDocAudio(doc) {
   const describe = (s, info, fallback) => {
     s.name = (info && typeof info.name === 'string' && cleanName(info.name).slice(0, SOUND_NAME_LIMIT)) || fallback;
@@ -2578,14 +2750,20 @@ class LruMap extends Map {
 }
 let idxBuf, floatBuf, previewBuf, cvImg, cv32, ghostCache = new LruMap(24);
 const pageCv = document.createElement('canvas'), cv = () => pageCv;
-let cvK = 1;
+let cvK = 1, cvSrc = null;
+function cvCatchUp() {
+  if (!cvSrc) return;
+  const g = pageCv.getContext('2d');
+  g.globalCompositeOperation = 'copy'; g.drawImage(cvSrc, 0, 0); g.globalCompositeOperation = 'source-over';
+  cvSrc = null;
+}
 function cvPresent(box = null) {
-  const show = $('#cv'), k = cvK, g = show.getContext('2d');
+  const show = $('#cv'), k = cvK, g = show.getContext('2d'), src = cvSrc || pageCv;
   if (show.width !== pageCv.width * k || show.height !== pageCv.height * k) { show.width = pageCv.width * k; show.height = pageCv.height * k; box = null; }
   g.imageSmoothingEnabled = false;
-  if (!box) { g.drawImage(pageCv, 0, 0, show.width, show.height); return; }
+  if (!box) { g.drawImage(src, 0, 0, show.width, show.height); return; }
   const x = box.x0, y = box.y0, w = box.x1 - box.x0 + 1, h = box.y1 - box.y0 + 1;
-  g.drawImage(pageCv, x, y, w, h, x * k, y * k, w * k, h * k);
+  g.drawImage(src, x, y, w, h, x * k, y * k, w * k, h * k);
 }
 function cvFit() {
   if (cvK !== 1 || $('#cv').width !== pageCv.width) { cvK = 1; cvPresent(); }
@@ -2616,6 +2794,7 @@ function editorLoad(doc, { noteId = null } = {}) {
   idxBuf = new Uint8Array(px);
   floatBuf = new Uint8Array(px);
   previewBuf = new Uint8Array(px);
+  cvSrc = null;
   const c = cv();
   c.width = doc.w; c.height = doc.h; cvK = 1; $('#cv').width = doc.w; $('#cv').height = doc.h;
   cvImg = c.getContext('2d').createImageData(doc.w, doc.h);
@@ -2803,7 +2982,7 @@ function flushDraw() {
 }
 const PLAY_CACHE_PX = 40e6;
 const playCache = { map: new Map(), px: 0, sig: '' };
-const freePic = (c) => { if (!c) return; if (c.close) c.close(); else c.width = c.height = 0; };
+const freePic = (c) => { if (!c) return; if (c === cvSrc) cvCatchUp(); if (c.close) c.close(); else c.width = c.height = 0; };
 function clearPlayCache() { for (const b of playCache.map.values()) freePic(b); playCache.map.clear(); playCache.px = 0; }
 function dropPlayFrame(f) { if (!playCache.map.has(f)) return; freePic(playCache.map.get(f)); playCache.map.delete(f); playCache.px -= W() * H(); }
 function checkPlaySig() {
@@ -2818,6 +2997,7 @@ function cachePlayFrame(f, img) {
   const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
   c.getContext('2d').putImageData(img, 0, 0);
   playCache.map.set(f, c); playCache.px += N;
+  if (f.unpacked && f._clean && !framePinned(f)) f.close();
 }
 let preImg = null, pre32 = null;
 function prerenderPlayFrame(f) {
@@ -2864,7 +3044,7 @@ function draw(box = null) {
   if (playCacheable()) {
     checkPlaySig();
     const bm = playCache.map.get(f);
-    if (bm) { cv().getContext('2d').drawImage(bm, 0, 0); cvPresent(); drawOverlay(); updateCounter(); return; }
+    if (bm) { cvSrc = bm; cvPresent(); drawOverlay(); updateCounter(); return; }
   }
   const t = inkTable(doc);
   let [pr, pg, pb] = hexToRgb(doc.paper);
@@ -2966,8 +3146,8 @@ function draw(box = null) {
     if (v === 0) for (let g = 0; g < ghosts.length; g++) { const gv = ghosts[g].g[i]; if (gv) { px = gcol[g][gv]; break; } }
     cv32[i] = px;
   }
-  if (box) { cv().getContext('2d').putImageData(cvImg, 0, 0, bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1); cvPresent({ x0: bx0, y0: by0, x1: bx1, y1: by1 }); }
-  else { cv().getContext('2d').putImageData(cvImg, 0, 0); cvPresent(); }
+  if (box) { cvCatchUp(); cv().getContext('2d').putImageData(cvImg, 0, 0, bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1); cvPresent({ x0: bx0, y0: by0, x1: bx1, y1: by1 }); }
+  else { cvSrc = null; cv().getContext('2d').putImageData(cvImg, 0, 0); cvPresent(); }
   if (playCacheable() && !ghosts.length) cachePlayFrame(f, cvImg);
   drawOverlay();
   updateCounter();
@@ -3698,6 +3878,30 @@ function copySel(cut = false) {
   ed.selKeep = true;
   toast(cut ? 'Cut' : (ed.float ? 'Copied the selection' : `Copied layer ${LAYER_NAMES[ed.layer]}`));
   syncSelBar();
+}
+function holdPaste(b) {
+  let timer = 0;
+  const stop = () => { clearTimeout(timer); timer = 0; b.classList.remove('down'); };
+  const step = () => {
+    if (screen !== 'editor' || !ed.doc || ed.playing || !ed.clipboard || modalOpen()) { stop(); return; }
+    b.held = true;
+    const F = ed.float, at = F && { cx: F.cx, cy: F.cy, angle: F.angle, sx: F.sx, sy: F.sy };
+    const from = ed.cur;
+    goFrame(ed.cur + 1, { addAtEnd: true });
+    if (ed.cur === from) { stop(); return; }
+    pasteSel();
+    if (at && ed.float) { Object.assign(ed.float, at); renderFloat(); }
+    timer = setTimeout(step, 400);
+  };
+  b.addEventListener('pointerdown', (e) => {
+    b.held = false;
+    if (e.button !== 0 || b.disabled || (e.isTrusted && arriving())) return;
+    clearTimeout(timer);
+    b.classList.add('down');
+    if (ed.clipboard) timer = setTimeout(step, 450);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, stop));
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 function pasteSel() {
   const c = ed.clipboard;
@@ -4582,9 +4786,7 @@ function updateCounter() {
   if (!ed.doc) return;
   const f = ed.doc.frames[ed.cur];
   const dots = f.sounds.map((on, i) => (on && ed.doc.sfx[i] ? `<i style="background:${SOUND_COLORS[i]}" title="${esc(ed.doc.sfx[i].name)}"></i>` : '')).join('');
-  const html = `${dots ? `<span class="sd">${dots}</span>` : ''}<span class="num">${monoNum(pad4(ed.cur + 1))} / ${monoNum(pad4(ed.doc.frames.length))}</span>`;
-  const el = $('#counter');
-  if (el._html !== html) { el._html = html; el.innerHTML = html; }
+  setCounter($('#counter'), dots, ed.cur + 1, ed.doc.frames.length);
 }
 const SLIDE_GAP = 2;
 const slideView = { box: null, strip: null, a: null, b: null, anim: null, lastAt: 0 };
@@ -4594,7 +4796,7 @@ function stopSlide() {
   if (s.box) s.box.hidden = true;
 }
 function slideOk() { return screen === 'editor' && !!ed.doc && !ed.playing && !ed.stroke; }
-const onScreen = (f) => lastCurFrame === f && !drawQueued && cv().width === ed.doc.w;
+const onScreen = (f) => !cvSrc && lastCurFrame === f && !drawQueued && cv().width === ed.doc.w;
 function pagePic(f) {
   if (onScreen(f)) return cv();
   checkPlaySig();
@@ -4671,7 +4873,7 @@ function buildSelBar() {
   const TXS = { cut: ['Rest-19', 0.64], del: SEL_TX.clear };
   const B = (id, label, d, title) => `<button data-f="${id}" title="${title}">${TXS[id] ? txSVG(TXS[id][0], TXS[id][1]) : d ? svgPath(d) : ''}${label}</button>`;
   $('#selBar').innerHTML = [
-    B('copy', 'Copy', 'M8 8h12v12H8z M5 15V5a1 1 0 0 1 1-1h10', 'Copy (Ctrl+C)'), B('cut', 'Cut', 'M6 6l12 12 M6 18 18 6', 'Cut'), B('paste', 'Paste', 'M9 4h6v3H9z M8 5.5H6v14.5h12V5.5h-2', 'Paste (Ctrl+V)'), B('del', '', 'M5 7h14 M9 7V4h6v3 M7 7l1 13h8l1-13', 'Delete'),
+    B('copy', 'Copy', 'M8 8h12v12H8z M5 15V5a1 1 0 0 1 1-1h10', 'Copy (Ctrl+C)'), B('cut', 'Cut', 'M6 6l12 12 M6 18 18 6', 'Cut'), B('paste', 'Paste', 'M9 4h6v3H9z M8 5.5H6v14.5h12V5.5h-2', 'Paste (Ctrl+V). Hold it to keep pasting onto the next pages'), B('del', '', 'M5 7h14 M9 7V4h6v3 M7 7l1 13h8l1-13', 'Delete'),
     '<span class="sep"></span>',
     B('flipH', '', 'M12 3v18 M9 6 3 12l6 6z M15 6l6 6-6 6z', 'Flip left–right'), B('flipV', '', 'M3 12h18 M6 9l6-6 6 6z M6 15l6 6 6-6z', 'Flip upside down'),
     B('rotL', '', 'M4 4v6h6 M4.5 15a8 8 0 1 0 1.9-8.3L4 10', 'Turn left 90°'), B('rotR', '', 'M20 4v6h-6 M19.5 15a8 8 0 1 1-1.9-8.3L20 10', 'Turn right 90°'),
@@ -4690,11 +4892,12 @@ function buildSelBar() {
     $('#selMorePop').classList.remove('on');
     if (f === 'copy') copySel(false);
     else if (f === 'cut') copySel(true);
-    else if (f === 'paste') pasteSel();
+    else if (f === 'paste') { if (!(e.detail && b.held)) pasteSel(); }
     else if (f === 'del') deleteFloat();
     else if (f === 'drop') { if (ed.float) dropFloat(); else { ed.selKeep = false; syncSelBar(); } }
     else floatAction(f);
   }));
+  holdPaste($('#selBar [data-f=paste]'));
 }
 function syncSelBar() {
   const keep = !ed.float && !!ed.selKeep && SEL_TOOLS.includes(settings.tool);
@@ -6192,7 +6395,7 @@ async function viewNote(rec, ret = 'gallery') {
   lastPokeAt = null; poke();
 }
 const vCache = { map: new Map(), px: 0, doc: null };
-function vClearCache() { for (const b of vCache.map.values()) if (b && b.close) b.close(); vCache.map.clear(); vCache.px = 0; vCache.doc = null; }
+function vClearCache() { vCatchUp(); for (const b of vCache.map.values()) if (b && b.close) b.close(); vCache.map.clear(); vCache.px = 0; vCache.doc = null; }
 let vImg = null, v32 = null;
 function vCompose(doc, f) {
   if (!vImg || vImg.width !== doc.w || vImg.height !== doc.h) { vImg = new ImageData(doc.w, doc.h); v32 = new Uint32Array(vImg.data.buffer); }
@@ -6200,11 +6403,21 @@ function vCompose(doc, f) {
   if (vw.playing && typeof createImageBitmap === 'function' && !vCache.map.has(f) && vCache.px + doc.w * doc.h <= PLAY_CACHE_PX) {
     if (vCache.doc !== doc) vClearCache();
     vCache.doc = doc; vCache.map.set(f, null); vCache.px += doc.w * doc.h;
-    createImageBitmap(vImg).then((bm) => { if (vCache.doc === doc && vCache.map.has(f)) vCache.map.set(f, bm); else bm.close(); }).catch(() => vCache.map.delete(f));
+    createImageBitmap(vImg).then((bm) => {
+      if (vCache.doc !== doc || vCache.map.get(f) !== null) { bm.close(); return; }
+      vCache.map.set(f, bm);
+      if (f.close && f._clean && !framePinned(f)) f.close();
+    }).catch(() => { if (vCache.doc === doc && vCache.map.get(f) === null) { vCache.map.delete(f); vCache.px -= doc.w * doc.h; } });
   }
 }
 const vPage = document.createElement('canvas');
-let vK = 1;
+let vK = 1, vShown = null;
+function vCatchUp() {
+  if (!vShown) return;
+  const g = vPage.getContext('2d');
+  g.globalCompositeOperation = 'copy'; g.drawImage(vShown, 0, 0); g.globalCompositeOperation = 'source-over';
+  vShown = null;
+}
 function vFit() {
   const doc = vw.doc;
   if (!doc) return;
@@ -6212,28 +6425,26 @@ function vFit() {
   const s = fitS, k = 1, x = (1280 - doc.w * fitS) / 2, y = (720 - doc.h * fitS) / 2;
   Object.assign(c.style, { width: doc.w * s + 'px', height: doc.h * s + 'px', left: x + 'px', top: y + 'px' });
   c.classList.add('shadow');
-  if (vPage.width !== doc.w || vPage.height !== doc.h) { vPage.width = doc.w; vPage.height = doc.h; }
+  if (vPage.width !== doc.w || vPage.height !== doc.h) { vShown = null; vPage.width = doc.w; vPage.height = doc.h; }
   vK = k;
   if (c.width !== doc.w * k || c.height !== doc.h * k) { c.width = doc.w * k; c.height = doc.h * k; vPresent(); }
 }
 function vPresent() {
   const c = $('#vcv'), g = c.getContext('2d');
   g.imageSmoothingEnabled = false;
-  g.drawImage(vPage, 0, 0, c.width, c.height);
+  g.drawImage(vShown || vPage, 0, 0, c.width, c.height);
 }
 function vDraw() {
   const doc = vw.doc, f = doc.frames[vw.i];
-  const g = vPage.getContext('2d');
   const bm = vCache.doc === doc ? vCache.map.get(f) : null;
-  if (bm) g.drawImage(bm, 0, 0);
-  else { vCompose(doc, f); g.putImageData(vImg, 0, 0); }
+  if (bm) vShown = bm;
+  else { vShown = null; vCompose(doc, f); vPage.getContext('2d').putImageData(vImg, 0, 0); }
   vPresent();
-  const txt = `<span class="num">${monoNum(pad4(vw.i + 1))} / ${monoNum(pad4(doc.frames.length))}</span>`, ce = $('#vCounter');
-  if (ce._html !== txt) { ce._html = txt; ce.innerHTML = txt; }
+  setCounter($('#vCounter'), '', vw.i + 1, doc.frames.length);
 }
 function vPagePic(f) {
   const doc = vw.doc;
-  if (doc.frames[vw.i] === f) return vPage;
+  if (doc.frames[vw.i] === f) return vShown || vPage;
   const bm = vCache.doc === doc ? vCache.map.get(f) : null;
   if (bm) return bm;
   vCompose(doc, f);
@@ -6307,6 +6518,7 @@ function vStop() {
 }
 function closeViewer() {
   vStop();
+  if (vw.doc && vw.doc !== ed.doc) for (const f of vw.doc.frames) if (f.unpacked && f._clean) f.close();
   if (vw.ret === 'details' && vw.rec) openDetails(vw.rec);
   else openGallery();
 }
@@ -6414,6 +6626,37 @@ function layerStep(d) {
   for (let i = ed.layer + d; i >= 0 && i < 4; i += d) if (ed.visible[i]) { setLayer(i); return; }
 }
 
+const sideView = { on: false, set: false };
+function sideCheck() {
+  let on = innerHeight > innerWidth && navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches;
+  const a = document.activeElement, typing = a && a.matches && a.matches('input:not([type=range]):not([type=checkbox]):not([type=file]), textarea');
+  if (typing && sideView.set) on = sideView.on;
+  sideView.on = on; sideView.set = true;
+  const b = document.body.style;
+  if (on) Object.assign(b, { position: 'fixed', left: '0', top: '0', margin: '0', width: innerHeight + 'px', height: innerWidth + 'px', transformOrigin: '0 0', transform: `translate(${innerWidth}px,0) rotate(90deg)` });
+  else Object.assign(b, { position: '', left: '', top: '', margin: '', width: '', height: '', transformOrigin: '', transform: '' });
+  document.documentElement.classList.toggle('sideways', on);
+}
+(() => {
+  const swap = (proto, ax, ay) => {
+    const dx = Object.getOwnPropertyDescriptor(proto, ax), dy = Object.getOwnPropertyDescriptor(proto, ay);
+    if (!dx || !dy || !dx.get || !dy.get) return;
+    Object.defineProperty(proto, ax, { configurable: true, enumerable: dx.enumerable, get() { return sideView.on ? dy.get.call(this) : dx.get.call(this); } });
+    Object.defineProperty(proto, ay, { configurable: true, enumerable: dy.enumerable, get() { return sideView.on ? innerWidth - dx.get.call(this) : dy.get.call(this); } });
+  };
+  swap(MouseEvent.prototype, 'clientX', 'clientY'); swap(MouseEvent.prototype, 'x', 'y'); swap(MouseEvent.prototype, 'pageX', 'pageY');
+  if (typeof Touch !== 'undefined') { swap(Touch.prototype, 'clientX', 'clientY'); swap(Touch.prototype, 'pageX', 'pageY'); }
+  const mx = Object.getOwnPropertyDescriptor(MouseEvent.prototype, 'movementX'), my = Object.getOwnPropertyDescriptor(MouseEvent.prototype, 'movementY');
+  if (mx && my && mx.get && my.get) {
+    Object.defineProperty(MouseEvent.prototype, 'movementX', { configurable: true, enumerable: mx.enumerable, get() { return sideView.on ? my.get.call(this) : mx.get.call(this); } });
+    Object.defineProperty(MouseEvent.prototype, 'movementY', { configurable: true, enumerable: my.enumerable, get() { return sideView.on ? -mx.get.call(this) : my.get.call(this); } });
+  }
+  const box = Element.prototype.getBoundingClientRect;
+  Element.prototype.getBoundingClientRect = function () {
+    const r = box.call(this);
+    return sideView.on ? new DOMRect(r.top, innerWidth - r.right, r.height, r.width) : r;
+  };
+})();
 function safeInsets() {
   let p = document.getElementById('safeProbe');
   if (!p) {
@@ -6427,15 +6670,19 @@ function safeInsets() {
   return { t: parseFloat(cs.paddingTop) || 0, r: parseFloat(cs.paddingRight) || 0, b: parseFloat(cs.paddingBottom) || 0, l: parseFloat(cs.paddingLeft) || 0 };
 }
 function fit() {
-  const sa = safeInsets();
-  const s = Math.min((innerWidth - sa.l - sa.r) / 1280, (innerHeight - sa.t - sa.b) / 720);
+  sideCheck();
+  const W = sideView.on ? innerHeight : innerWidth, H = sideView.on ? innerWidth : innerHeight;
+  const sc = safeInsets();
+  // sideways: the app's left edge is the screen's top, its top edge is the screen's right
+  const sa = sideView.on ? { l: sc.t, r: sc.b, t: sc.r, b: sc.l } : sc;
+  const s = Math.min((W - sa.l - sa.r) / 1280, (H - sa.t - sa.b) / 720);
   stageScale = s;
   const st = $('#stage');
   st.style.transform = `scale(${s})`;
   const dpr = window.devicePixelRatio || 1;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  const x = clamp((innerWidth - 1280 * s) / 2, sa.l, innerWidth - sa.r - 1280 * s);
-  const y = clamp((innerHeight - 720 * s) / 2, sa.t, innerHeight - sa.b - 720 * s);
+  const x = clamp((W - 1280 * s) / 2, sa.l, W - sa.r - 1280 * s);
+  const y = clamp((H - 720 * s) / 2, sa.t, H - sa.b - 720 * s);
   st.style.left = Math.round(x * dpr) / dpr + 'px';
   st.style.top = Math.round(y * dpr) / dpr + 'px';
   document.documentElement.style.setProperty('--gridsteps', Math.max(1, Math.round(30 * s * (window.devicePixelRatio || 1))));
@@ -6443,6 +6690,7 @@ function fit() {
   if (typeof screen !== 'undefined' && screen === 'viewer' && vw.doc) vFit();
 }
 addEventListener('resize', fit);
+addEventListener('orientationchange', () => { fit(); setTimeout(fit, 300); });
 const ONE_BEAT = new Set(['selPulse', 'sheetFlash', 'frimPulse', 'fglowPulse']);
 addEventListener('animationstart', (e) => {
   if (!ONE_BEAT.has(e.animationName)) return;
